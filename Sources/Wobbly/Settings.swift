@@ -85,6 +85,12 @@ final class Settings {
         set { defaults.set(newValue, forKey: "titleBarDrag") }
     }
 
+    /// Snap to screen edges and corners at the end of a wobbly drag, applied through Rectangle. Off by default.
+    var edgeSnap: Bool {
+        get { defaults.bool(forKey: "edgeSnap") }
+        set { defaults.set(newValue, forKey: "edgeSnap") }
+    }
+
     var modifier: DragModifier {
         get { defaults.string(forKey: "modifier").flatMap(DragModifier.init(rawValue:)) ?? .controlCommand }
         set { defaults.set(newValue.rawValue, forKey: "modifier") }

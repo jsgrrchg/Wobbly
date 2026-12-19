@@ -101,6 +101,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         titleBar.state = settings.titleBarDrag ? .on : .off
         menu.addItem(titleBar)
 
+        // Only offered when Rectangle is installed, since it does the actual snapping.
+        if Rectangle.isInstalled {
+            let edgeSnap = NSMenuItem(title: "Snap to Edges (via Rectangle)", action: #selector(toggleEdgeSnap), keyEquivalent: "")
+            edgeSnap.state = settings.edgeSnap ? .on : .off
+            menu.addItem(edgeSnap)
+        }
+
         let modifierMenu = NSMenu()
         for modifier in DragModifier.allCases {
             let entry = NSMenuItem(title: modifier.title, action: #selector(selectModifier(_:)), keyEquivalent: "")
@@ -211,6 +218,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func resetToDefaults() {
         settings.resetToDefaults()
+    }
+
+    @objc private func toggleEdgeSnap() {
+        settings.edgeSnap.toggle()
     }
 
     @objc private func toggleTitleBarDrag() {
