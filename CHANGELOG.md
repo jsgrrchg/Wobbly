@@ -5,6 +5,17 @@ All notable changes to Wobbly are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Edge snapping with Rectangle.** Wobbly swallows title bar drags, so Rectangle never saw them and its
+  drag-to-snap stopped working while Wobbly was running. A new menu option, **Snap to Edges (via
+  Rectangle)**, shows a snap preview when the cursor reaches a screen edge or corner during a wobbly drag,
+  and on release asks Rectangle to apply the layout through its `rectangle://execute-action` URL scheme.
+  Halves, quarters and maximize (top edge) are supported. Off by default, and only shown when Rectangle is
+  installed.
+
 ## [0.1.1]
 
 ### Fixed

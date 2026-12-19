@@ -17,6 +17,8 @@ Download the DMG from Releases and drag Wobbly to `/Applications`. The app is no
 - **Drag from the title bar** as usual, or
 - **Hold the shortcut** (⌃⌘ by default) and drag a window from anywhere.
 
+If you use [Rectangle](https://rectangleapp.com), turn on **Snap to Edges (via Rectangle)** in the menu. Wobbly takes over the drag, so Rectangle can't see it and won't snap on its own. With this option Wobbly shows a snap preview when the cursor reaches a screen edge or corner, and on release asks Rectangle to apply the layout, so your Rectangle gaps and settings still apply.
+
 The menu bar icon lets you pick a preset (Subtle, Realistic, Exaggerated, Extreme), fine-tune friction, spring, speedup, mass and mesh density, and toggle the shadow and the maximize and resize effects.
 
 ## Permissions

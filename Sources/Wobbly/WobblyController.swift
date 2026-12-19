@@ -98,6 +98,9 @@ final class WobblyController: NSObject {
     private var pendingZoom: (element: AXUIElement, pid: pid_t)?
     private var zoomTimer: Timer?
     private var maximizedWindows: Set<CGWindowID> = []
+    private let footprint = SnapFootprint()
+    /// Edge snap is available for the current drag (setting on and Rectangle installed); checked once per drag.
+    private var snapAvailable: Bool?
 
     init?(settings: Settings) {
         guard let renderer = MeshRenderer() else { return nil }
@@ -151,6 +154,8 @@ final class WobblyController: NSObject {
 
     /// Ends any running animation and leaves the real window where it belongs.
     func cancelAll() {
+        footprint.hide()
+        snapAvailable = nil
         pendingClick = nil
         resizeWatch = nil
         if let session { finishImmediately(session) }
@@ -215,6 +220,12 @@ final class WobblyController: NSObject {
         guard !session.isAborted else { return true }
 
         session.origin = CGPoint(x: point.x - session.grabLocal.x, y: point.y - session.grabLocal.y)
+        if snapAvailable == nil { snapAvailable = settings.edgeSnap && Rectangle.isInstalled }
+        if snapAvailable == true, let (zone, screen) = SnapZone.at(point) {
+            footprint.show(zone, on: screen)
+        } else {
+            footprint.hide()
+        }
         if let model = session.model {
             model.moveGrab(to: SIMD2(point), origin: SIMD2(session.origin))
         } else if let axWindow = session.axWindow {
@@ -241,6 +252,17 @@ final class WobblyController: NSObject {
 
         session.cursor = point
         session.origin = finalOrigin(for: session, cursor: point)
+        let snapZone = footprint.zone
+        footprint.hide()
+        snapAvailable = nil
+        if let snapZone {
+            // Put the real window back where it was dropped, then let Rectangle lay it out.
+            finishImmediately(session)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                MainActor.assumeIsolated { _ = snapZone.applyWithRectangle() }
+            }
+            return true
+        }
         session.phase = .settling
         if let model = session.model {
             model.release(origin: SIMD2(session.origin))
