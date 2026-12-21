@@ -5,6 +5,13 @@ All notable changes to Wobbly are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Launch at Login.** A new menu item registers Wobbly as a login item through `SMAppService`, so it starts
+  with the Mac. If macOS needs approval, the item shows a dash and opens Login Items settings.
+
 ## [0.1.1]
 
 ### Fixed
