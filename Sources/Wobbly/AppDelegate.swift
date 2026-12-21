@@ -4,6 +4,7 @@
 
 import AppKit
 import ApplicationServices
+import ServiceManagement
 import WobblyCore
 
 enum Permissions {
@@ -173,6 +174,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             title: screenCapture ? "Screen Recording: Granted" : "Grant Screen Recording…",
             action: screenCapture ? nil : #selector(openScreenCapture), keyEquivalent: ""))
         menu.addItem(.separator())
+        let launchAtLogin = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        switch SMAppService.mainApp.status {
+        case .enabled: launchAtLogin.state = .on
+        case .requiresApproval: launchAtLogin.state = .mixed
+        default: launchAtLogin.state = .off
+        }
+        menu.addItem(launchAtLogin)
         menu.addItem(NSMenuItem(title: "Quit Wobbly", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         for item in menu.items where item.action != nil && item.action != #selector(NSApplication.terminate(_:)) && item.target == nil {
@@ -211,6 +219,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func resetToDefaults() {
         settings.resetToDefaults()
+    }
+
+    /// Registers or removes Wobbly as a login item. Register it from the copy in /Applications:
+    /// macOS remembers the path of the app that registered.
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            switch service.status {
+            case .enabled:
+                try service.unregister()
+            case .requiresApproval:
+                SMAppService.openSystemSettingsLoginItems()
+            default:
+                try service.register()
+                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            }
+        } catch {
+            NSLog("Wobbly: launch at login change failed: \(error)")
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Launch at Login"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
     }
 
     @objc private func toggleTitleBarDrag() {
