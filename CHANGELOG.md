@@ -5,6 +5,15 @@ All notable changes to Wobbly are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Dragging a tab in Brave moved the whole window.** Brave reports the spot under a tab as a plain group
+  whose ancestors are groups too, so the check added for Chromium tabs never met the tab. Before starting a
+  title bar drag, Wobbly now also looks down from the window for a tab, button or field under the cursor
+  and lets the click through if it finds one.
+
 ## [0.1.1]
 
 ### Fixed
