@@ -4,6 +4,7 @@
 
 import AppKit
 @preconcurrency import ApplicationServices
+import os
 
 @_silgen_name("_AXUIElementGetWindow")
 private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
@@ -13,6 +14,7 @@ private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePo
 enum AXBridge {
     private static let queuesLock = NSLock()
     private static var queues: [pid_t: DispatchQueue] = [:]
+    private static let log = Logger(subsystem: "io.github.jsgrrchg.Wobbly", category: "title-bar")
 
     /// One serial queue per app: calls to the same app keep their order, but a slow app
     /// can't hold up the window the user has just grabbed in another one.
@@ -71,14 +73,19 @@ enum AXBridge {
     /// windows without a close button (games, borderless windows) are skipped.
     /// Called from the event tap, so it uses a short timeout.
     static func titleBarHeight(_ info: WindowInfo, at point: CGPoint) -> CGFloat? {
-        guard let hit = hitTest(info.pid, at: point, timeout: 0.1).map({ limit($0, 0.1) }),
-              let window = draggableWindow(from: hit),
-              let close = element(window, kAXCloseButtonAttribute).map({ limit($0, 0.1) }),
+        guard let hit = hitTest(info.pid, at: point, timeout: 0.1).map({ limit($0, 0.1) }) else { return nil }
+        guard let window = draggableWindow(from: hit) else { return nil }
+        guard let close = element(window, kAXCloseButtonAttribute).map({ limit($0, 0.1) }),
               let closeFrame = frame(of: close),
               info.frame.contains(CGPoint(x: closeFrame.midX, y: closeFrame.midY)) else { return nil }
 
         let height = 2 * (closeFrame.midY - info.frame.minY)
         guard height >= 20, height <= 120, point.y - info.frame.minY <= height else { return nil }
+        if let control = control(containing: point, in: window) {
+            log.debug("Click on \(control, privacy: .public) in the title bar, letting it through")
+            return nil
+        }
+        log.debug("Title bar drag, hit chain: \(describeChain(from: hit), privacy: .public)")
         return height
     }
 
@@ -94,6 +101,74 @@ enum AXBridge {
             current = limit(parent, 0.1)
         }
         return nil
+    }
+
+    private static let controlRoles: Set<String> = [
+        "AXButton", "AXRadioButton", "AXCheckBox", "AXTextField", "AXPopUpButton", "AXMenuButton", "AXTab",
+    ]
+    private static let controlSubroles: Set<String> = ["AXTabButton"]
+
+    /// Some apps (Brave, for one) report the spot under a tab as a plain group whose ancestors are groups
+    /// too, so walking up from the hit never meets the tab. This looks down from the window instead, only
+    /// into elements that contain the point, and finds any control (tab, button, field) under it.
+    /// Returns its role, or nil if the point is on empty title bar.
+    private static func control(containing point: CGPoint, in window: AXUIElement) -> String? {
+        var level = [window]
+        var visited = 0
+        for _ in 0..<10 {
+            var next: [AXUIElement] = []
+            for parent in level {
+                for child in children(of: parent) {
+                    visited += 1
+                    guard visited <= 400 else { return nil }
+                    let child = limit(child, 0.1)
+                    let details = summary(of: child)
+                    guard let frame = details.frame, frame.contains(point) else { continue }
+                    if let role = details.role, controlRoles.contains(role) { return role }
+                    if let subrole = details.subrole, controlSubroles.contains(subrole) { return subrole }
+                    next.append(child)
+                }
+            }
+            guard !next.isEmpty else { return nil }
+            level = next
+        }
+        return nil
+    }
+
+    private static func children(of element: AXUIElement) -> [AXUIElement] {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success else { return [] }
+        return value as? [AXUIElement] ?? []
+    }
+
+    /// Role, subrole and frame in a single round trip to the app.
+    private static func summary(of element: AXUIElement) -> (role: String?, subrole: String?, frame: CGRect?) {
+        var values: CFArray?
+        let names = ["AXRole", "AXSubrole", "AXPosition", "AXSize"] as CFArray
+        guard AXUIElementCopyMultipleAttributeValues(element, names, AXCopyMultipleAttributeOptions(rawValue: 0), &values) == .success,
+              let array = values as? [AnyObject], array.count == 4 else { return (nil, nil, nil) }
+        var frame: CGRect?
+        if CFGetTypeID(array[2]) == AXValueGetTypeID(), CFGetTypeID(array[3]) == AXValueGetTypeID() {
+            var origin = CGPoint.zero, size = CGSize.zero
+            if AXValueGetValue(array[2] as! AXValue, .cgPoint, &origin), AXValueGetValue(array[3] as! AXValue, .cgSize, &size) {
+                frame = CGRect(origin: origin, size: size)
+            }
+        }
+        return (array[0] as? String, array[1] as? String, frame)
+    }
+
+    /// "AXGroup > AXGroup(AXTabButton) > AXWindow", for the debug log.
+    private static func describeChain(from hit: AXUIElement) -> String {
+        var parts: [String] = []
+        var current: AXUIElement? = hit
+        for _ in 0..<8 {
+            guard let element = current else { break }
+            let details = summary(of: element)
+            parts.append((details.role ?? "?") + (details.subrole.map { "(\($0))" } ?? ""))
+            if details.role == "AXWindow" { break }
+            current = self.element(element, kAXParentAttribute).map { limit($0, 0.1) }
+        }
+        return parts.joined(separator: " > ")
     }
 
     /// Asks the owning app rather than the system-wide element, so transparent layers from other apps
