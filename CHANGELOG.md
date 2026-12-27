@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **System Settings and Electron apps didn't wobble from the title bar.** System Settings has split and scroll
+  areas under its title bar, and Electron apps (such as Claude) draw theirs inside a web page. Neither was
+  accepted as a draggable area. Web areas are only accepted in Electron apps, not in browsers.
 - **Dragging a tab in Brave moved the whole window.** Brave reports the spot under a tab as a plain group
   whose ancestors are groups too, so the check added for Chromium tabs never met the tab. Before starting a
   title bar drag, Wobbly now also looks down from the window for a tab, button or field under the cursor

@@ -66,7 +66,13 @@ enum AXBridge {
 
     private static let draggableRoles: Set<String> = [
         kAXWindowRole as String, kAXToolbarRole as String, kAXGroupRole as String, kAXStaticTextRole as String,
+        // Plain containers that reach up under the title bar in apps with a sidebar, such as System Settings.
+        kAXSplitGroupRole as String, kAXScrollAreaRole as String, kAXLayoutAreaRole as String,
     ]
+    /// Electron apps draw their title bar inside the page, so everything there hangs from a web area.
+    /// Not used for browsers, where that would be the web page itself.
+    private static let electronRoles: Set<String> = ["AXWebArea", "AXHeading"]
+    private static var electronApps: [pid_t: Bool] = [:]
 
     /// If `point` falls on a draggable area of the title bar (not a button, tab or field), returns the
     /// height of that bar. It is inferred from the close button, which macOS centers vertically in it;
@@ -74,10 +80,16 @@ enum AXBridge {
     /// Called from the event tap, so it uses a short timeout.
     static func titleBarHeight(_ info: WindowInfo, at point: CGPoint) -> CGFloat? {
         guard let hit = hitTest(info.pid, at: point, timeout: 0.1).map({ limit($0, 0.1) }) else { return nil }
-        guard let window = draggableWindow(from: hit) else { return nil }
+        guard let window = draggableWindow(from: hit, isElectron: isElectron(info.pid)) else {
+            log.debug("Not a title bar, hit chain: \(describeChain(from: hit), privacy: .public)")
+            return nil
+        }
         guard let close = element(window, kAXCloseButtonAttribute).map({ limit($0, 0.1) }),
               let closeFrame = frame(of: close),
-              info.frame.contains(CGPoint(x: closeFrame.midX, y: closeFrame.midY)) else { return nil }
+              info.frame.contains(CGPoint(x: closeFrame.midX, y: closeFrame.midY)) else {
+            log.debug("No usable close button, hit chain: \(describeChain(from: hit), privacy: .public)")
+            return nil
+        }
 
         let height = 2 * (closeFrame.midY - info.frame.minY)
         guard height >= 20, height <= 120, point.y - info.frame.minY <= height else { return nil }
@@ -92,10 +104,12 @@ enum AXBridge {
     /// Walks up from `hit` to its window and returns it only if every element on the way is draggable.
     /// The hit test returns the deepest element, which is often plain text or a group inside a control:
     /// the title of a Chromium tab is an `AXStaticText` whose parent is the tab itself (`AXRadioButton`).
-    private static func draggableWindow(from hit: AXUIElement) -> AXUIElement? {
+    private static func draggableWindow(from hit: AXUIElement, isElectron: Bool) -> AXUIElement? {
         var current = hit
-        for _ in 0..<8 {
-            guard let role = role(of: current), draggableRoles.contains(role) else { return nil }
+        // Pages nest far deeper than native windows.
+        for _ in 0..<(isElectron ? 40 : 12) {
+            guard let role = role(of: current),
+                  draggableRoles.contains(role) || (isElectron && electronRoles.contains(role)) else { return nil }
             if role == kAXWindowRole as String { return current }
             guard let parent = element(current, kAXParentAttribute) else { return nil }
             current = limit(parent, 0.1)
@@ -103,8 +117,24 @@ enum AXBridge {
         return nil
     }
 
+    /// Whether the app is built with Electron, judged by the framework in its bundle. Checked once per process.
+    private static func isElectron(_ pid: pid_t) -> Bool {
+        queuesLock.lock()
+        let known = electronApps[pid]
+        queuesLock.unlock()
+        if let known { return known }
+        let framework = NSRunningApplication(processIdentifier: pid)?.bundleURL?
+            .appendingPathComponent("Contents/Frameworks/Electron Framework.framework")
+        let result = framework.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        queuesLock.lock()
+        electronApps[pid] = result
+        queuesLock.unlock()
+        return result
+    }
+
     private static let controlRoles: Set<String> = [
         "AXButton", "AXRadioButton", "AXCheckBox", "AXTextField", "AXPopUpButton", "AXMenuButton", "AXTab",
+        "AXTextArea", "AXComboBox", "AXLink", "AXSlider",
     ]
     private static let controlSubroles: Set<String> = ["AXTabButton"]
 
@@ -161,7 +191,7 @@ enum AXBridge {
     private static func describeChain(from hit: AXUIElement) -> String {
         var parts: [String] = []
         var current: AXUIElement? = hit
-        for _ in 0..<8 {
+        for _ in 0..<40 {
             guard let element = current else { break }
             let details = summary(of: element)
             parts.append((details.role ?? "?") + (details.subrole.map { "(\($0))" } ?? ""))
